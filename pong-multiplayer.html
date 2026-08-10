@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Pong Online</title>
+<style>
+  :root{
+    --bg: #0a0e14;
+    --panel: #10161f;
+    --accent: #00ffc8;
+    --accent-dim: rgba(0,255,200,0.35);
+    --text: #e8f2ef;
+    --text-dim: #7d8b94;
+    --danger: #ff5f6d;
+  }
+  *{ box-sizing: border-box; }
+  html,body{
+    margin:0; padding:0; height:100%;
+    background: radial-gradient(circle at 50% 0%, #131b26 0%, #05070a 70%);
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+  }
+  #app{ width:100%; max-width:900px; padding:20px; }
+  .screen{ display:none; flex-direction:column; align-items:center; text-align:center; gap:16px; }
+  .screen.active{ display:flex; }
+
+  h1{
+    font-size:56px; letter-spacing:14px; margin:0 0 8px 0;
+    color:var(--accent);
+    text-shadow: 0 0 20px var(--accent-dim), 0 0 40px var(--accent-dim);
+  }
+  h2{ margin:0; font-weight:normal; color:var(--text); letter-spacing:2px; }
+
+  button{
+    font-family:inherit; font-size:16px; letter-spacing:1px;
+    padding:14px 32px; border-radius:8px; border:2px solid var(--accent);
+    background: transparent; color: var(--accent); cursor:pointer;
+    transition: all .15s ease;
+  }
+  button:hover{ background: var(--accent); color:#04120e; box-shadow:0 0 18px var(--accent-dim); }
+  button.secondary{ border-color: var(--text-dim); color: var(--text-dim); }
+  button.secondary:hover{ background: var(--text-dim); color:#04120e; box-shadow:none; }
+  button:disabled{ opacity:.4; cursor:default; box-shadow:none; background:transparent; color:var(--accent); }
+
+  #room-code-display{
+    font-size:48px; letter-spacing:12px; font-weight:bold; color:var(--accent);
+    background: var(--panel); border:1px dashed var(--accent-dim); border-radius:10px;
+    padding:14px 28px; margin:6px 0;
+  }
+  #join-code-input{
+    font-family:inherit; font-size:32px; letter-spacing:12px; text-align:center;
+    text-transform:uppercase; width:220px; padding:12px; border-radius:8px;
+    border:2px solid var(--accent-dim); background: var(--panel); color:var(--accent);
+  }
+  #join-code-input:focus{ outline:none; border-color:var(--accent); }
+  .error{ color: var(--danger); min-height:20px; margin:0; font-size:14px; }
+
+  .spinner{
+    width:26px; height:26px; border-radius:50%;
+    border: 3px solid var(--accent-dim); border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin{ to{ transform: rotate(360deg); } }
+
+  #game-hud{
+    display:flex; justify-content:space-between; align-items:center;
+    width:100%; max-width:800px; padding: 0 6px;
+  }
+  #score-display{ font-size:28px; letter-spacing:4px; color:var(--accent); }
+  #room-code-hud{ font-size:13px; color:var(--text-dim); letter-spacing:2px; }
+
+  canvas{
+    width:100%; max-width:800px; aspect-ratio: 2 / 1;
+    background:#05070a; border:1px solid var(--accent-dim); border-radius:6px;
+    box-shadow: 0 0 30px rgba(0,255,200,0.08);
+  }
+  .hint{ color:var(--text-dim); font-size:13px; margin:0; }
+
+  #touch-controls{ display:none; gap:16px; }
+  #touch-controls button{ font-size:22px; width:70px; padding:14px 0; }
+
+  @media (pointer: coarse){
+    #touch-controls{ display:flex; }
+    .hint{ display:none; }
+  }
+
+  #end-message{ font-size:32px; color:var(--accent); }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="menu-screen" class="screen active">
+    <h1>PONG</h1>
+    <p class="hint">Play 1v1 with a friend, anywhere</p>
+    <button id="create-btn">Create Game</button>
+    <button id="join-btn">Join Game</button>
+  </div>
+
+  <div id="join-screen" class="screen">
+    <h2>Enter Room Code</h2>
+    <input id="join-code-input" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters">
+    <p id="join-error" class="error"></p>
+    <button id="join-submit-btn">Join</button>
+    <button id="join-back-btn" class="secondary">Back</button>
+  </div>
+
+  <div id="waiting-screen" class="screen">
+    <h2>Waiting for opponent&hellip;</h2>
+    <p class="hint">Share this code with your friend</p>
+    <div id="room-code-display"></div>
+    <button id="copy-code-btn" class="secondary">Copy Code</button>
+    <div class="spinner"></div>
+    <button id="cancel-wait-btn" class="secondary">Cancel</button>
+  </div>
+
+  <div id="game-screen" class="screen">
+    <div id="game-hud">
+      <span id="score-display">0 - 0</span>
+      <span id="room-code-hud"></span>
+    </div>
+    <canvas id="pong-canvas" width="800" height="400"></canvas>
+    <p class="hint">Use &uarr; / &darr; or W / S to move your paddle</p>
+    <div id="touch-controls">
+      <button id="touch-up">&#9650;</button>
+      <button id="touch-down">&#9660;</button>
+    </div>
+  </div>
+
+  <div id="end-screen" class="screen">
+    <h2 id="end-message"></h2>
+    <button id="new-game-btn">New Game</button>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  // ---------- constants ----------
+  const CANVAS_W = 800, CANVAS_H = 400;
+  const PADDLE_W = 12, PADDLE_H = 90, PADDLE_SPEED = 480;
+  const BALL_SIZE = 12, BALL_SPEED_INITIAL = 320, BALL_SPEED_MAX = 700;
+  const WIN_SCORE = 7;
+  const PADDLE_MARGIN = 26;
+
+  // ---------- state ----------
+  let role = null;        // 'host' | 'guest'
+  let roomCode = null;
+  let keys = { up:false, down:false };
+
+  let hostState = null;
+  let remoteGuestY = CANVAS_H/2 - PADDLE_H/2;
+  let hostAnimFrame = null, hostInputPoll = null, waitPollInterval = null;
+  let lastFrameTime = 0, lastWriteTime = 0;
+
+  let guestY = CANVAS_H/2 - PADDLE_H/2;
+  let lastHostState = null, lastHostStateTime = 0;
+  let guestAnimFrame = null, guestPollInterval = null, guestSendInterval = null;
+
+  // ---------- dom ----------
+  const screens = {};
+  document.querySelectorAll('.screen').forEach(el => screens[el.id] = el);
+  function showScreen(id){
+    Object.values(screens).forEach(el => el.classList.remove('active'));
+    screens[id].classList.add('active');
+  }
+
+  const createBtn = document.getElementById('create-btn');
+  const joinBtn = document.getElementById('join-btn');
+  const joinBackBtn = document.getElementById('join-back-btn');
+  const joinSubmitBtn = document.getElementById('join-submit-btn');
+  const joinCodeInput = document.getElementById('join-code-input');
+  const joinError = document.getElementById('join-error');
+  const roomCodeDisplay = document.getElementById('room-code-display');
+  const roomCodeHud = document.getElementById('room-code-hud');
+  const copyCodeBtn = document.getElementById('copy-code-btn');
+  const cancelWaitBtn = document.getElementById('cancel-wait-btn');
+  const scoreDisplay = document.getElementById('score-display');
+  const endMessage = document.getElementById('end-message');
+  const newGameBtn = document.getElementById('new-game-btn');
+  const touchUp = document.getElementById('touch-up');
+  const touchDown = document.getElementById('touch-down');
+
+  const canvas = document.getElementById('pong-canvas');
+  const ctx = canvas.getContext('2d');
+
+  // ---------- storage helpers ----------
+  const stateKey = code => `pong-room-${code}-state`;
+  const inputKey = code => `pong-room-${code}-input`;
+
+  async function safeGet(key, shared){
+    try{
+      const res = await window.storage.get(key, shared);
+      return res ? JSON.parse(res.value) : null;
+    }catch(e){ return null; }
+  }
+  async function safeSet(key, value, shared){
+    try{ await window.storage.set(key, JSON.stringify(value), shared); }
+    catch(e){ console.error('storage set failed', e); }
+  }
+
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+  function generateRoomCode(){
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for(let i=0;i<4;i++) code += chars[Math.floor(Math.random()*chars.length)];
+    return code;
+  }
+
+  // ---------- cleanup ----------
+  function stopAllLoops(){
+    if(hostAnimFrame) cancelAnimationFrame(hostAnimFrame);
+    if(guestAnimFrame) cancelAnimationFrame(guestAnimFrame);
+    if(hostInputPoll) clearInterval(hostInputPoll);
+    if(guestPollInterval) clearInterval(guestPollInterval);
+    if(guestSendInterval) clearInterval(guestSendInterval);
+    if(waitPollInterval) clearInterval(waitPollInterval);
+    hostAnimFrame = guestAnimFrame = hostInputPoll = guestPollInterval = guestSendInterval = waitPollInterval = null;
+  }
+  function resetToMenu(){
+    stopAllLoops();
+    role = null; roomCode = null; hostState = null; lastHostState = null;
+    guestY = CANVAS_H/2 - PADDLE_H/2;
+    joinCodeInput.value = ''; joinError.textContent = '';
+    showScreen('menu-screen');
+  }
+
+  // ---------- create / host flow ----------
+  createBtn.onclick = async () => {
+    role = 'host';
+    let code = generateRoomCode();
+    let existing = await safeGet(stateKey(code), true);
+    let tries = 0;
+    while(existing && tries < 6){ code = generateRoomCode(); existing = await safeGet(stateKey(code), true); tries++; }
+    roomCode = code;
+
+    hostState = {
+      status: 'waiting',
+      hostY: CANVAS_H/2 - PADDLE_H/2,
+      guestY: CANVAS_H/2 - PADDLE_H/2,
+      ball: { x: CANVAS_W/2, y: CANVAS_H/2, vx: 0, vy: 0 },
+      scoreHost: 0, scoreGuest: 0,
+      winner: null,
+      ts: Date.now()
+    };
+    await safeSet(stateKey(roomCode), hostState, true);
+
+    roomCodeDisplay.textContent = roomCode;
+    roomCodeHud.textContent = 'ROOM ' + roomCode;
+    showScreen('waiting-screen');
+
+    waitPollInterval = setInterval(async () => {
+      const input = await safeGet(inputKey(roomCode), true);
+      if(input){
+        clearInterval(waitPollInterval); waitPollInterval = null;
+        remoteGuestY = input.guestY;
+        launchBall();
+        hostState.status = 'playing';
+        showScreen('game-screen');
+        startHostGame();
+      }
+    }, 1000);
+  };
+
+  copyCodeBtn.onclick = () => {
+    if(navigator.clipboard){
+      navigator.clipboard.writeText(roomCode).then(()=>{
+        copyCodeBtn.textContent = 'Copied!';
+        setTimeout(()=> copyCodeBtn.textContent = 'Copy Code', 1200);
+      }).catch(()=>{});
+    }
+  };
+  cancelWaitBtn.onclick = resetToMenu;
+
+  function launchBall(){
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    hostState.ball = {
+      x: CANVAS_W/2, y: CANVAS_H/2,
+      vx: dir * BALL_SPEED_INITIAL,
+      vy: (Math.random()*2-1) * BALL_SPEED_INITIAL * 0.6
+    };
+  }
+
+  function startHostGame(){
+    lastFrameTime = performance.now();
+    lastWriteTime = 0;
+    hostInputPoll = setInterval(async () => {
+      const input = await safeGet(inputKey(roomCode), true);
+      if(input) remoteGuestY = input.guestY;
+    }, 100);
+    hostAnimFrame = requestAnimationFrame(hostLoop);
+  }
+
+  function hostLoop(now){
+    const dt = Math.min((now - lastFrameTime)/1000, 0.05);
+    lastFrameTime = now;
+
+    if(hostState.status === 'playing'){
+      if(keys.up) hostState.hostY -= PADDLE_SPEED*dt;
+      if(keys.down) hostState.hostY += PADDLE_SPEED*dt;
+      hostState.hostY = clamp(hostState.hostY, 0, CANVAS_H - PADDLE_H);
+      hostState.guestY = clamp(remoteGuestY, 0, CANVAS_H - PADDLE_H);
+
+      stepBall(dt);
+    }
+
+    drawScene({
+      leftY: hostState.hostY, rightY: hostState.guestY,
+      ballX: hostState.ball.x, ballY: hostState.ball.y,
+      scoreLeft: hostState.scoreHost, scoreRight: hostState.scoreGuest,
+      leftLabel: 'YOU', rightLabel: 'OPPONENT'
+    });
+
+    if(now - lastWriteTime > 55){
+      hostState.ts = Date.now();
+      safeSet(stateKey(roomCode), hostState, true);
+      lastWriteTime = now;
+    }
+
+    if(hostState.status === 'playing'){
+      hostAnimFrame = requestAnimationFrame(hostLoop);
+    }
+  }
+
+  function stepBall(dt){
+    const b = hostState.ball;
+    b.x += b.vx*dt; b.y += b.vy*dt;
+
+    if(b.y <= BALL_SIZE/2){ b.y = BALL_SIZE/2; b.vy = Math.abs(b.vy); }
+    if(b.y >= CANVAS_H - BALL_SIZE/2){ b.y = CANVAS_H - BALL_SIZE/2; b.vy = -Math.abs(b.vy); }
+
+    const hostX = PADDLE_MARGIN;
+    if(b.vx < 0 && b.x - BALL_SIZE/2 <= hostX + PADDLE_W && b.x >= hostX &&
+       b.y >= hostState.hostY && b.y <= hostState.hostY + PADDLE_H){
+      b.x = hostX + PADDLE_W + BALL_SIZE/2;
+      const hitPos = (b.y - (hostState.hostY + PADDLE_H/2)) / (PADDLE_H/2);
+      const speed = Math.min(Math.hypot(b.vx,b.vy) * 1.06, BALL_SPEED_MAX);
+      const angle = hitPos * 0.6;
+      b.vx = Math.cos(angle) * speed;
+      b.vy = Math.sin(angle) * speed;
+    }
+
+    const guestX = CANVAS_W - PADDLE_MARGIN - PADDLE_W;
+    if(b.vx > 0 && b.x + BALL_SIZE/2 >= guestX && b.x <= guestX + PADDLE_W &&
+       b.y >= hostState.guestY && b.y <= hostState.guestY + PADDLE_H){
+      b.x = guestX - BALL_SIZE/2;
+      const hitPos = (b.y - (hostState.guestY + PADDLE_H/2)) / (PADDLE_H/2);
+      const speed = Math.min(Math.hypot(b.vx,b.vy) * 1.06, BALL_SPEED_MAX);
+      const angle = hitPos * 0.6;
+      b.vx = -Math.cos(angle) * speed;
+      b.vy = Math.sin(angle) * speed;
+    }
+
+    if(b.x < -BALL_SIZE){ hostState.scoreGuest++; launchBallAfterScore(1); checkWin(); }
+    if(b.x > CANVAS_W + BALL_SIZE){ hostState.scoreHost++; launchBallAfterScore(-1); checkWin(); }
+  }
+
+  function launchBallAfterScore(dir){
+    hostState.ball = { x: CANVAS_W/2, y: CANVAS_H/2, vx: dir*BALL_SPEED_INITIAL, vy: (Math.random()*2-1)*BALL_SPEED_INITIAL*0.6 };
+  }
+
+  function checkWin(){
+    if(hostState.scoreHost >= WIN_SCORE){ hostState.status = 'ended'; hostState.winner = 'host'; endGameHost(); }
+    else if(hostState.scoreGuest >= WIN_SCORE){ hostState.status = 'ended'; hostState.winner = 'guest'; endGameHost(); }
+  }
+
+  function endGameHost(){
+    stopAllLoops();
+    hostState.ts = Date.now();
+    safeSet(stateKey(roomCode), hostState, true);
+    showEndScreen(hostState.winner === 'host');
+  }
+
+  // ---------- join / guest flow ----------
+  joinBtn.onclick = () => { joinError.textContent=''; joinCodeInput.value=''; showScreen('join-screen'); joinCodeInput.focus(); };
+  joinBackBtn.onclick = resetToMenu;
+  joinCodeInput.addEventListener('input', () => {
+    joinCodeInput.value = joinCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  });
+  joinCodeInput.addEventListener('keydown', e => { if(e.key === 'Enter') joinSubmitBtn.click(); });
+
+  joinSubmitBtn.onclick = async () => {
+    const code = joinCodeInput.value.trim();
+    if(code.length !== 4){ joinError.textContent = 'Enter a 4-character code'; return; }
+    joinSubmitBtn.disabled = true;
+    const state = await safeGet(stateKey(code), true);
+    joinSubmitBtn.disabled = false;
+    if(!state){ joinError.textContent = 'Room not found'; return; }
+
+    role = 'guest';
+    roomCode = code;
+    guestY = CANVAS_H/2 - PADDLE_H/2;
+    lastHostState = state;
+    lastHostStateTime = performance.now();
+    roomCodeHud.textContent = 'ROOM ' + roomCode;
+
+    await safeSet(inputKey(roomCode), { guestY, ts: Date.now() }, true);
+    showScreen('game-screen');
+    startGuestGame();
+  };
+
+  function startGuestGame(){
+    lastFrameTime = performance.now();
+    guestPollInterval = setInterval(async () => {
+      const state = await safeGet(stateKey(roomCode), true);
+      if(state){
+        lastHostState = state;
+        lastHostStateTime = performance.now();
+        if(state.status === 'ended'){
+          stopAllLoops();
+          showEndScreen(state.winner === 'guest');
+        }
+      }
+    }, 100);
+    guestSendInterval = setInterval(() => {
+      safeSet(inputKey(roomCode), { guestY, ts: Date.now() }, true);
+    }, 100);
+    guestAnimFrame = requestAnimationFrame(guestLoop);
+  }
+
+  function guestLoop(now){
+    const dt = Math.min((now - lastFrameTime)/1000, 0.05);
+    lastFrameTime = now;
+
+    if(keys.up) guestY -= PADDLE_SPEED*dt;
+    if(keys.down) guestY += PADDLE_SPEED*dt;
+    guestY = clamp(guestY, 0, CANVAS_H - PADDLE_H);
+
+    if(lastHostState){
+      const elapsed = (performance.now() - lastHostStateTime)/1000;
+      let bx = lastHostState.ball.x + lastHostState.ball.vx*elapsed;
+      let by = lastHostState.ball.y + lastHostState.ball.vy*elapsed;
+      bx = clamp(bx, -BALL_SIZE, CANVAS_W + BALL_SIZE);
+      by = clamp(by, BALL_SIZE/2, CANVAS_H - BALL_SIZE/2);
+
+      drawScene({
+        leftY: lastHostState.hostY, rightY: guestY,
+        ballX: bx, ballY: by,
+        scoreLeft: lastHostState.scoreHost, scoreRight: lastHostState.scoreGuest,
+        leftLabel: 'OPPONENT', rightLabel: 'YOU'
+      });
+    }
+
+    guestAnimFrame = requestAnimationFrame(guestLoop);
+  }
+
+  // ---------- shared rendering ----------
+  function drawScene({leftY, rightY, ballX, ballY, scoreLeft, scoreRight, leftLabel, rightLabel}){
+    ctx.fillStyle = '#05070a';
+    ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
+
+    ctx.strokeStyle = 'rgba(0,255,200,0.25)';
+    ctx.setLineDash([8,10]);
+    ctx.beginPath();
+    ctx.moveTo(CANVAS_W/2, 0); ctx.lineTo(CANVAS_W/2, CANVAS_H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.shadowBlur = 15; ctx.shadowColor = '#00ffc8'; ctx.fillStyle = '#00ffc8';
+    ctx.fillRect(PADDLE_MARGIN, leftY, PADDLE_W, PADDLE_H);
+    ctx.fillRect(CANVAS_W - PADDLE_MARGIN - PADDLE_W, rightY, PADDLE_W, PADDLE_H);
+
+    ctx.shadowColor = '#ffffff'; ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(ballX, ballY, BALL_SIZE/2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '13px monospace';
+    ctx.fillText(leftLabel, PADDLE_MARGIN, 20);
+    ctx.fillText(rightLabel, CANVAS_W - PADDLE_MARGIN - ctx.measureText(rightLabel).width, 20);
+
+    scoreDisplay.textContent = `${scoreLeft} - ${scoreRight}`;
+  }
+
+  function showEndScreen(won){
+    endMessage.textContent = won ? 'YOU WIN! \u{1F3C6}' : 'YOU LOSE';
+    showScreen('end-screen');
+  }
+  newGameBtn.onclick = resetToMenu;
+
+  // ---------- controls ----------
+  window.addEventListener('keydown', e => {
+    if(['ArrowUp','w','W'].includes(e.key)){ keys.up = true; e.preventDefault(); }
+    if(['ArrowDown','s','S'].includes(e.key)){ keys.down = true; e.preventDefault(); }
+  });
+  window.addEventListener('keyup', e => {
+    if(['ArrowUp','w','W'].includes(e.key)) keys.up = false;
+    if(['ArrowDown','s','S'].includes(e.key)) keys.down = false;
+  });
+
+  function bindHold(el, prop){
+    const start = ev => { ev.preventDefault(); keys[prop] = true; };
+    const end = ev => { ev.preventDefault(); keys[prop] = false; };
+    el.addEventListener('touchstart', start, {passive:false});
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('mousedown', start);
+    el.addEventListener('mouseup', end);
+    el.addEventListener('mouseleave', end);
+  }
+  bindHold(touchUp, 'up');
+  bindHold(touchDown, 'down');
+
+})();
+</script>
+</body>
+</html>
